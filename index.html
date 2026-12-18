@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AMIN AI — Assistant Personnel</title>
+  <style>
+    :root {
+      --bg: #0c1017;
+      --card: #151c27;
+      --text: #eef3fa;
+      --muted: #98a6bc;
+      --accent: #3b82f6;
+      --border: #263244;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .app { width: 100%; max-width: 640px; }
+    .header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+    h1 { margin: 0; font-size: 1.4rem; }
+    .sub { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    select, textarea, button {
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0f151f;
+      color: var(--text);
+      padding: 10px 12px;
+      font-size: 0.95rem;
+    }
+    button {
+      background: var(--accent);
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chat {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      min-height: 260px;
+      max-height: 55vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .msg {
+      padding: 10px 12px;
+      border-radius: 12px;
+      line-height: 1.4;
+      font-size: 0.94rem;
+      white-space: pre-wrap;
+    }
+    .user { background: #1e3a8a; align-self: flex-end; max-width: 85%; }
+    .bot { background: #1e2736; border: 1px solid var(--border); max-width: 92%; }
+    .meta { font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; }
+    .composer { display: flex; gap: 8px; }
+    textarea { flex: 1; resize: none; height: 52px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <h1>AMIN AI</h1>
+      <div class="sub">Personal Intelligence Assistant — v0.1 (Interface locale)</div>
+      <div class="controls">
+        <select id="mode">
+          <option value="auto">Mode : Automatique</option>
+          <option value="manual">Mode : Manuel</option>
+        </select>
+        <select id="brain">
+          <option value="gemini">Cerveau : Gemini</option>
+          <option value="gpt">Cerveau : GPT (bientôt)</option>
+          <option value="grok">Cerveau : Grok (bientôt)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="chat" id="chat">
+      <div class="msg bot">
+        <div class="meta">AMIN AI • Système</div>
+        Bienvenue Amin. L'interface est prête. Dans la prochaine étape, on branchera ta clé Gemini en sécurité (jamais enregistrée dans ce fichier GitHub).
+      </div>
+    </div>
+
+    <form class="composer" id="form">
+      <textarea id="input" placeholder="Écris ta question..."></textarea>
+      <button type="submit">Envoyer</button>
+    </form>
+  </div>
+
+  <script>
+    const chat = document.getElementById("chat");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const modeEl = document.getElementById("mode");
+    const brainEl = document.getElementById("brain");
+
+    function addMsg(role, label, text) {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      div.innerHTML = `<div class="meta">${label}</div>`;
+      const body = document.createElement("div");
+      body.textContent = text;
+      div.appendChild(body);
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function pickBrain(text) {
+      if (modeEl.value === "manual") return brainEl.value;
+      const t = text.toLowerCase();
+      if (t.includes("code") || t.includes("calcul") || t.includes("structure")) return "gemini";
+      return brainEl.value;
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      addMsg("user", "Toi", text);
+      input.value = "";
+
+      const selected = pickBrain(text);
+      addMsg(
+        "bot",
+        `AMIN AI • ${modeEl.value.toUpperCase()} → ${selected.toUpperCase()}`,
+        "Interface prête (mode brouillon). Branchement API Gemini à l'étape suivante."
+      );
+    });
+  </script>
+</body>
+</html>
