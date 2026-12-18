@@ -43,6 +43,15 @@
       gap: 8px;
       margin-top: 10px;
     }
+    .tools-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
     input, select, textarea, button {
       border-radius: 12px;
       border: 1px solid var(--border);
@@ -57,6 +66,12 @@
       border: none;
       font-weight: 600;
       cursor: pointer;
+    }
+    button.secondary {
+      background: #1e2736;
+      border: 1px solid var(--border);
+      padding: 7px 10px;
+      font-size: 0.84rem;
     }
     .chat {
       background: var(--card);
@@ -89,7 +104,7 @@
   <div class="app">
     <div class="header">
       <h1>AMIN AI</h1>
-      <div class="sub">Personal Intelligence Assistant — v0.3 (Clé locale)</div>
+      <div class="sub">Personal Intelligence Assistant — v0.4 (Mémoire locale)</div>
       <div class="controls">
         <select id="mode">
           <option value="auto">Mode : Automatique</option>
@@ -105,14 +120,13 @@
         <input id="apiKey" type="password" placeholder="Clé Gemini (AIza...) — gardée sur ce tél" />
         <button id="saveKey" type="button">Sauver</button>
       </div>
-    </div>
-
-    <div class="chat" id="chat">
-      <div class="msg bot">
-        <div class="meta">AMIN AI • Système</div>
-        Colle ta clé Gemini au-dessus puis appuie sur Sauver. Elle reste uniquement dans ton navigateur.
+      <div class="tools-row">
+        <span id="memStatus">Mémoire : 0 message</span>
+        <button id="clearChat" type="button" class="secondary">Effacer l'historique</button>
       </div>
     </div>
+
+    <div class="chat" id="chat"></div>
 
     <form class="composer" id="form">
       <textarea id="input" placeholder="Écris ta question..."></textarea>
@@ -121,46 +135,111 @@
   </div>
 
   <script>
-    const STORAGE_KEY = "amin_ai_gemini_key";
+    const KEY_STORAGE = "amin_ai_gemini_key";
+    const HISTORY_STORAGE = "amin_ai_history_v1";
+    const MAX_HISTORY = 30;
+    const CONTEXT_TURNS = 10;
+    const SYSTEM_PROFILE = "Tu es AMIN AI, l'assistant personnel d'Amin. Réponds en français clair, direct et concis, en tenant compte de l'historique récent.";
+
     const chat = document.getElementById("chat");
     const form = document.getElementById("form");
     const input = document.getElementById("input");
     const apiKeyEl = document.getElementById("apiKey");
     const saveKeyBtn = document.getElementById("saveKey");
-    const modeEl = document.getElementById("mode");
+    const clearChatBtn = document.getElementById("clearChat");
+    const memStatusEl = document.getElementById("memStatus");
     const brainEl = document.getElementById("brain");
 
-    apiKeyEl.value = localStorage.getItem(STORAGE_KEY) || "";
+    apiKeyEl.value = localStorage.getItem(KEY_STORAGE) || "";
 
-    saveKeyBtn.addEventListener("click", () => {
-      const k = apiKeyEl.value.trim();
-      if (!k) {
-        localStorage.removeItem(STORAGE_KEY);
-        addMsg("bot", "AMIN AI • Système", "Clé supprimée de ce téléphone.");
-        return;
+    function loadHistory() {
+      try {
+        const raw = localStorage.getItem(HISTORY_STORAGE);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
       }
-      localStorage.setItem(STORAGE_KEY, k);
-      addMsg("bot", "AMIN AI • Système", "Clé enregistrée en local sur ce téléphone.");
-    });
+    }
 
-    function addMsg(role, label, text) {
+    let history = loadHistory();
+
+    function saveHistory() {
+      history = history.slice(-MAX_HISTORY);
+      localStorage.setItem(HISTORY_STORAGE, JSON.stringify(history));
+      const convCount = history.filter(m => m.role === "user" || m.role === "model").length;
+      memStatusEl.textContent = `Mémoire : ${convCount} message${convCount > 1 ? "s" : ""}`;
+    }
+
+    function createMsgElement(role, label, text) {
       const div = document.createElement("div");
       div.className = `msg ${role}`;
       div.innerHTML = `<div class="meta">${label}</div>`;
       const body = document.createElement("div");
       body.textContent = text;
       div.appendChild(body);
-      chat.appendChild(div);
+      return div;
+    }
+
+    function renderAll() {
+      chat.innerHTML = "";
+      if (history.length === 0) {
+        chat.appendChild(
+          createMsgElement(
+            "bot",
+            "AMIN AI • Système",
+            "Mémoire active sur ce téléphone. Colle ta clé Gemini puis pose ta question."
+          )
+        );
+      } else {
+        for (const item of history) {
+          const cssRole = item.role === "user" ? "user" : "bot";
+          const label = item.label || (item.role === "user" ? "Toi" : "AMIN AI • GEMINI");
+          chat.appendChild(createMsgElement(cssRole, label, item.text));
+        }
+      }
+      chat.scrollTop = chat.scrollHeight;
+      saveHistory();
+    }
+
+    function appendMemory(role, label, text) {
+      history.push({ role, label, text });
+      saveHistory();
+      const cssRole = role === "user" ? "user" : "bot";
+      chat.appendChild(createMsgElement(cssRole, label, text));
       chat.scrollTop = chat.scrollHeight;
     }
 
-    async function askGemini(key, prompt) {
+    saveKeyBtn.addEventListener("click", () => {
+      const k = apiKeyEl.value.trim();
+      if (!k) {
+        localStorage.removeItem(KEY_STORAGE);
+        appendMemory("system", "AMIN AI • Système", "Clé supprimée de ce téléphone.");
+        return;
+      }
+      localStorage.setItem(KEY_STORAGE, k);
+      appendMemory("system", "AMIN AI • Système", "Clé enregistrée en local sur ce téléphone.");
+    });
+
+    clearChatBtn.addEventListener("click", () => {
+      history = [];
+      localStorage.removeItem(HISTORY_STORAGE);
+      renderAll();
+    });
+
+    async function askGemini(key, recentMessages) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(key)}`;
+      const contents = recentMessages.map(m => ({
+        role: m.role === "model" ? "model" : "user",
+        parts: [{ text: m.text }]
+      }));
+
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }]
+          systemInstruction: { parts: [{ text: SYSTEM_PROFILE }] },
+          contents
         })
       });
       const data = await res.json();
@@ -175,30 +254,38 @@
       const text = input.value.trim();
       if (!text) return;
 
-      const key = (localStorage.getItem(STORAGE_KEY) || apiKeyEl.value).trim();
+      const key = (localStorage.getItem(KEY_STORAGE) || apiKeyEl.value).trim();
       if (!key) {
-        addMsg("bot", "AMIN AI • Erreur", "Ajoute d'abord ta clé Gemini et clique sur Sauver.");
+        appendMemory("system", "AMIN AI • Erreur", "Ajoute d'abord ta clé Gemini et clique sur Sauver.");
+        return;
+      }
+      if (brainEl.value !== "gemini") {
+        appendMemory("system", "AMIN AI • Info", `${brainEl.value.toUpperCase()} n'est pas encore branché.`);
         return;
       }
 
-      const chosen = brainEl.value;
-      if (chosen !== "gemini") {
-        addMsg("bot", "AMIN AI • Info", `${chosen.toUpperCase()} n'est pas encore branché. Choisis Gemini.`);
-        return;
-      }
-
-      addMsg("user", "Toi", text);
       input.value = "";
-      addMsg("bot", "AMIN AI • GEMINI", "Réflexion en cours...");
-      const loadingMsg = chat.lastElementChild;
+      appendMemory("user", "Toi", text);
+
+      const loadingEl = createMsgElement("bot", "AMIN AI • GEMINI", "Réflexion en cours...");
+      chat.appendChild(loadingEl);
+      chat.scrollTop = chat.scrollHeight;
+
+      const contextMessages = history
+        .filter(m => m.role === "user" || m.role === "model")
+        .slice(-CONTEXT_TURNS);
 
       try {
-        const reply = await askGemini(key, text);
-        loadingMsg.querySelector("div:last-child").textContent = reply;
+        const reply = await askGemini(key, contextMessages);
+        history.push({ role: "model", label: "AMIN AI • GEMINI", text: reply });
+        saveHistory();
+        loadingEl.querySelector("div:last-child").textContent = reply;
       } catch (err) {
-        loadingMsg.querySelector("div:last-child").textContent = "Erreur : " + err.message;
+        loadingEl.querySelector("div:last-child").textContent = "Erreur : " + err.message;
       }
     });
+
+    renderAll();
   </script>
 </body>
 </html>
