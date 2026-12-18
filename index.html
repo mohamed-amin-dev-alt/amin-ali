@@ -38,7 +38,12 @@
       gap: 8px;
       margin-top: 12px;
     }
-    select, textarea, button {
+    .key-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    input, select, textarea, button {
       border-radius: 12px;
       border: 1px solid var(--border);
       background: #0f151f;
@@ -46,6 +51,7 @@
       padding: 10px 12px;
       font-size: 0.95rem;
     }
+    input { flex: 1; }
     button {
       background: var(--accent);
       border: none;
@@ -83,7 +89,7 @@
   <div class="app">
     <div class="header">
       <h1>AMIN AI</h1>
-      <div class="sub">Personal Intelligence Assistant — v0.1 (Interface locale)</div>
+      <div class="sub">Personal Intelligence Assistant — v0.2 (Clé locale)</div>
       <div class="controls">
         <select id="mode">
           <option value="auto">Mode : Automatique</option>
@@ -95,12 +101,16 @@
           <option value="grok">Cerveau : Grok (bientôt)</option>
         </select>
       </div>
+      <div class="key-row">
+        <input id="apiKey" type="password" placeholder="Clé Gemini (AIza...) — gardée sur ce tél" />
+        <button id="saveKey" type="button">Sauver</button>
+      </div>
     </div>
 
     <div class="chat" id="chat">
       <div class="msg bot">
         <div class="meta">AMIN AI • Système</div>
-        Bienvenue Amin. L'interface est prête. Dans la prochaine étape, on branchera ta clé Gemini en sécurité (jamais enregistrée dans ce fichier GitHub).
+        Colle ta clé Gemini au-dessus puis appuie sur Sauver. Elle reste uniquement dans ton navigateur.
       </div>
     </div>
 
@@ -111,11 +121,27 @@
   </div>
 
   <script>
+    const STORAGE_KEY = "amin_ai_gemini_key";
     const chat = document.getElementById("chat");
     const form = document.getElementById("form");
     const input = document.getElementById("input");
+    const apiKeyEl = document.getElementById("apiKey");
+    const saveKeyBtn = document.getElementById("saveKey");
     const modeEl = document.getElementById("mode");
     const brainEl = document.getElementById("brain");
+
+    apiKeyEl.value = localStorage.getItem(STORAGE_KEY) || "";
+
+    saveKeyBtn.addEventListener("click", () => {
+      const k = apiKeyEl.value.trim();
+      if (!k) {
+        localStorage.removeItem(STORAGE_KEY);
+        addMsg("bot", "AMIN AI • Système", "Clé supprimée de ce téléphone.");
+        return;
+      }
+      localStorage.setItem(STORAGE_KEY, k);
+      addMsg("bot", "AMIN AI • Système", "Clé enregistrée en local sur ce téléphone.");
+    });
 
     function addMsg(role, label, text) {
       const div = document.createElement("div");
@@ -128,26 +154,50 @@
       chat.scrollTop = chat.scrollHeight;
     }
 
-    function pickBrain(text) {
-      if (modeEl.value === "manual") return brainEl.value;
-      const t = text.toLowerCase();
-      if (t.includes("code") || t.includes("calcul") || t.includes("structure")) return "gemini";
-      return brainEl.value;
+    async function askGemini(key, prompt) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }]
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error?.message || `Erreur HTTP ${res.status}`);
+      }
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || "Réponse vide.";
     }
 
-    form.addEventListener("submit", (e) => {
+    form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const text = input.value.trim();
       if (!text) return;
+
+      const key = (localStorage.getItem(STORAGE_KEY) || apiKeyEl.value).trim();
+      if (!key) {
+        addMsg("bot", "AMIN AI • Erreur", "Ajoute d'abord ta clé Gemini et clique sur Sauver.");
+        return;
+      }
+
+      const chosen = brainEl.value;
+      if (chosen !== "gemini") {
+        addMsg("bot", "AMIN AI • Info", `${chosen.toUpperCase()} n'est pas encore branché. Choisis Gemini.`);
+        return;
+      }
+
       addMsg("user", "Toi", text);
       input.value = "";
+      addMsg("bot", "AMIN AI • GEMINI", "Réflexion en cours...");
+      const loadingMsg = chat.lastElementChild;
 
-      const selected = pickBrain(text);
-      addMsg(
-        "bot",
-        `AMIN AI • ${modeEl.value.toUpperCase()} → ${selected.toUpperCase()}`,
-        "Interface prête (mode brouillon). Branchement API Gemini à l'étape suivante."
-      );
+      try {
+        const reply = await askGemini(key, text);
+        loadingMsg.querySelector("div:last-child").textContent = reply;
+      } catch (err) {
+        loadingMsg.querySelector("div:last-child").textContent = "Erreur : " + err.message;
+      }
     });
   </script>
 </body>
